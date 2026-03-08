@@ -1,0 +1,16 @@
+# 环境变量（含密钥）
+.env
+
+# SSL 证书（每台机器自行生成）
+ssl/
+
+# 运行时文件
+logs/
+media/
+
+# IDE
+.idea/
+*.iml
+
+# OS
+.DS_Store
