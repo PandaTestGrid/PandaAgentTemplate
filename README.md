@@ -4,124 +4,68 @@
 
 - **Docker** >= 20.10（[安装 Docker](https://docs.docker.com/get-docker/)）
 - **Docker Compose** >= 2.0（Docker Desktop 已自带）
+- **Tailscale 账号**（免费，[注册](https://login.tailscale.com/start)）
 - 宿主机需要有 Android / iOS 设备连接（如需使用设备测试功能）
 
 ## 快速开始
 
-### 方式一：Docker Compose（推荐）
+### 一、获取 Tailscale Auth Key
 
-**1. 创建 `docker-compose.yml`**
+1. 登录 [Tailscale Admin Console](https://login.tailscale.com/admin/settings/keys)
+2. 点击 **Generate auth key**
+3. 勾选 **Reusable**（可重复使用），建议同时勾选 **Ephemeral**
+4. 在 [DNS 设置](https://login.tailscale.com/admin/dns) 中启用 **HTTPS Certificates**
 
-```yaml
-services:
-  panda-agent:
-    image: hanxuedong/pandatest-agent:latest
-    container_name: pandatest-agent
-    restart: unless-stopped
-    ports:
-      - "${PORT:-3011}:3011"
-      - "15000-15999:15000-15999"
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
-      - ./logs:/app/logs
-      - ./media:/app/media
-    environment:
-      - AGENT_NAME=${AGENT_NAME:-my-agent}
-      - AGENT_KEY=${AGENT_KEY}
-      - AGENT_HOST=${AGENT_HOST}
-      - PORT=3011
-      - LOG_LEVEL=${LOG_LEVEL:-INFO}
-      - MASTER_URL=${MASTER_URL:-https://www.pandatest.net}
-      - ANDROID_ADB_SERVER_HOST=host.docker.internal
-      - ANDROID_ADB_SERVER_PORT=5037
-      - ADB_HOST=host.docker.internal
-      - USBMUXD_SOCKET_ADDRESS=${USBMUXD_SOCKET_ADDRESS:-host.docker.internal:27015}
-      - GO_IOS_AGENT_HOST=host.docker.internal
-      - GO_IOS_AGENT_PORT=60105
-      - ZHIPUAI_API_KEY=${ZHIPUAI_API_KEY:-}
-      - OPENROUTER_API_KEY=${OPENROUTER_API_KEY:-}
-      - NVIDIA_API_KEY=${NVIDIA_API_KEY:-}
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:3011/health"]
-      interval: 30s
-      timeout: 10s
-      start_period: 40s
-      retries: 3
-```
-
-**2. 创建 `.env` 文件**
+### 二、配置 .env
 
 ```bash
-# Agent 名称（在后台显示）
-AGENT_NAME=my-agent
-
-# Agent 认证密钥（从 PandaTest 后台获取）
-AGENT_KEY=your_agent_key_here
-
-# 本机局域网 IP（用于设备连接，不能用 localhost）
-AGENT_HOST=192.168.1.100
-
-# 日志级别: DEBUG, INFO, WARNING, ERROR
-LOG_LEVEL=INFO
-
-# PandaTest 后端地址（SaaS 用户无需修改）
-MASTER_URL=https://www.pandatest.net
-
-# ---- LLM API Keys（可选，用于 AI 测试功能）----
-ZHIPUAI_API_KEY=
-OPENROUTER_API_KEY=
-NVIDIA_API_KEY=
+cp .env.example .env
 ```
 
-**3. 启动**
+编辑 `.env`，填入必要信息：
+
+```bash
+AGENT_NAME=my-agent
+AGENT_KEY=sk_xxxx                          # 从 PandaTest 后台获取
+AGENT_HOST=my-agent.your-tailnet.ts.net    # 首次可随意填，部署后更新
+TS_AUTHKEY=tskey-auth-xxxxx                # 上一步获取的 Auth Key
+```
+
+### 三、一键部署
 
 ```bash
 docker compose up -d
 ```
 
-**4. 查看状态**
+完成！Tailscale 会自动：
+- 分配 `*.ts.net` 域名
+- 申请 Let's Encrypt 可信证书
+- 提供 HTTPS/WSS 反向代理
+- 到期前自动续签证书
+
+### 四、查看 Tailscale 域名
+
+首次部署后，查看分配的域名：
 
 ```bash
-# 查看运行状态
-docker compose ps
-
-# 查看日志
-docker compose logs -f panda-agent
-
-# 健康检查
-curl http://localhost:3011/health
+docker exec pandatest-ts tailscale status
 ```
 
----
-
-### 方式二：Docker Run
+输出中会显示类似 `my-agent.tail12345.ts.net` 的域名。将此域名更新到 `.env` 的 `AGENT_HOST`，然后重启：
 
 ```bash
-docker run -d \
-  --name pandatest-agent \
-  -p 3011:3011 \
-  -p 15000-15999:15000-15999 \
-  -v /var/run/docker.sock:/var/run/docker.sock \
-  -v $(pwd)/logs:/app/logs \
-  -v $(pwd)/media:/app/media \
-  -e AGENT_NAME=my-agent \
-  -e AGENT_KEY=your_agent_key_here \
-  -e AGENT_HOST=192.168.1.100 \
-  -e PORT=3011 \
-  -e LOG_LEVEL=INFO \
-  -e MASTER_URL=https://www.pandatest.net \
-  -e ANDROID_ADB_SERVER_HOST=host.docker.internal \
-  -e ANDROID_ADB_SERVER_PORT=5037 \
-  -e ADB_HOST=host.docker.internal \
-  -e USBMUXD_SOCKET_ADDRESS=host.docker.internal:27015 \
-  -e GO_IOS_AGENT_HOST=host.docker.internal \
-  -e GO_IOS_AGENT_PORT=60105 \
-  --add-host=host.docker.internal:host-gateway \
-  --restart unless-stopped \
-  hanxuedong/pandatest-agent:latest
+docker compose restart panda-agent
 ```
+
+### 五、在 PandaTest 中使用
+
+在 PandaTest 后台填入 Agent 连接地址：
+
+```
+wss://my-agent.tail12345.ts.net
+```
+
+端口 443（标准 HTTPS），无需指定端口号，浏览器零警告。
 
 ---
 
@@ -132,19 +76,43 @@ docker run -d \
 | 变量 | 说明 | 示例 |
 |------|------|------|
 | `AGENT_KEY` | Agent 认证密钥，从 [PandaTest 后台](https://www.pandatest.net/console/agents) 获取 | `sk_xxxx...` |
-| `AGENT_HOST` | 本机局域网 IP，设备需要能访问此地址 | `192.168.1.100` |
+| `AGENT_HOST` | Tailscale 域名 | `my-agent.tail12345.ts.net` |
+| `TS_AUTHKEY` | Tailscale Auth Key，从 [Admin Console](https://login.tailscale.com/admin/settings/keys) 获取 | `tskey-auth-xxxxx` |
 
 ### 可选项
 
 | 变量 | 说明 | 默认值 |
 |------|------|--------|
-| `AGENT_NAME` | Agent 在后台显示的名称 | `my-agent` |
-| `PORT` | Agent 服务端口 | `3011` |
+| `AGENT_NAME` | Agent 名称（同时作为 Tailscale 主机名） | `my-agent` |
 | `LOG_LEVEL` | 日志级别 | `INFO` |
 | `MASTER_URL` | PandaTest 后端地址 | `https://www.pandatest.net` |
 | `ZHIPUAI_API_KEY` | 智谱 AI API Key（AI 测试功能） | 空 |
 | `OPENROUTER_API_KEY` | OpenRouter API Key（AI 测试功能） | 空 |
 | `NVIDIA_API_KEY` | NVIDIA API Key（AI 测试功能） | 空 |
+
+---
+
+## 架构说明
+
+```
+浏览器 (wss://)
+    │
+    ▼ port 443, HTTPS (Let's Encrypt 证书)
+┌───────────────┐
+│   ts-proxy    │  Tailscale Serve (自动 TLS 终止 + 反向代理)
+│  (Tailscale)  │
+└───────┬───────┘
+        │ http://127.0.0.1:3011 (共享网络命名空间)
+        ▼
+┌───────────────┐
+│  panda-agent  │  Agent 服务 (HTTP)
+│               │
+└───────────────┘
+```
+
+- **ts-proxy**：运行 Tailscale，通过 `tailscale serve` 提供 HTTPS 反向代理
+- **panda-agent**：通过 `network_mode: service:ts-proxy` 与 ts-proxy 共享网络
+- 证书由 Tailscale 自动管理（Let's Encrypt 签发，自动续签），无需手动操作
 
 ---
 
@@ -184,7 +152,7 @@ adb devices
 ## 常用操作
 
 ```bash
-# 停止 Agent
+# 停止所有服务
 docker compose down
 
 # 重启 Agent
@@ -197,6 +165,9 @@ docker compose up -d
 # 查看实时日志
 docker compose logs -f panda-agent
 
+# 查看 Tailscale 状态
+docker exec pandatest-ts tailscale status
+
 # 进入容器排查问题
 docker exec -it pandatest-agent bash
 ```
@@ -207,12 +178,32 @@ docker exec -it pandatest-agent bash
 
 | 端口 | 用途 |
 |------|------|
-| `3011` | Agent HTTP 服务 + WebSocket |
+| `443` | HTTPS/WSS（Tailscale Serve 自动管理） |
 | `15000-15999` | ADB USB-to-TCP 代理端口（远程调试用） |
 
 ---
 
 ## 常见问题
+
+### Tailscale 容器无法连接
+
+```bash
+# 查看 Tailscale 日志
+docker compose logs ts-proxy
+
+# 检查 Auth Key 是否有效
+# 确认在 https://login.tailscale.com/admin/settings/keys 中 Key 未过期
+```
+
+### AGENT_HOST 不知道填什么
+
+首次部署时 `AGENT_HOST` 可以随意填写，启动后运行：
+
+```bash
+docker exec pandatest-ts tailscale status
+```
+
+找到域名后更新 `.env` 并重启 `docker compose restart panda-agent`。
 
 ### Agent 无法连接后端
 
@@ -224,13 +215,12 @@ docker exec -it pandatest-agent bash
 
 - **Android**: 确认宿主机 `adb devices` 能看到设备
 - **iOS**: 确认设备已信任此电脑，并检查 usbmuxd 是否正常
-- 检查 `AGENT_HOST` 是否填写了正确的局域网 IP
 
 ### 健康检查失败
 
 ```bash
 # 手动检查
-curl http://localhost:3011/health
+docker exec pandatest-agent curl -f http://localhost:3011/health
 
 # 查看容器日志
 docker compose logs panda-agent
@@ -239,44 +229,12 @@ docker compose logs panda-agent
 ### Docker socket 权限问题（Linux）
 
 ```bash
-# 将当前用户加入 docker 组
 sudo usermod -aG docker $USER
-
-# 或调整 socket 权限
 sudo chmod 666 /var/run/docker.sock
 ```
 
-### WebSocket 连接失败（wss:// 不可用）
+### 浏览器需要安装 Tailscale 吗？
 
-PandaTest 网页是 HTTPS，浏览器会强制使用 `wss://` 连接 Agent。若 Agent 只支持 HTTP，会报错：
+**是的**，访问 `*.ts.net` 域名需要浏览器所在的机器也加入了同一个 Tailscale 网络。安装 Tailscale 客户端并登录同一账号即可。
 
-```
-WebSocket connection to 'wss://10.160.73.65:3011/ws/...' failed
-```
-
-**解决方案**：本项目已配置 Nginx 反向代理，在 Agent 前提供 HTTPS/WSS：
-
-- `ssl/` 目录：自签名 SSL 证书（首次访问需在浏览器中信任）
-- `nginx/` 目录：Nginx 配置
-- 宿主机 3011 端口由 Nginx 监听（HTTPS），转发到 Agent
-
-**首次使用**：必须让系统信任自签名证书，否则 PandaTest 网页（HTTPS）无法建立到 Agent 的 wss 连接。
-
-**macOS 信任证书**（推荐）：
-
-```bash
-sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain ssl/cert.pem
-```
-
-执行后**重启浏览器**，再在 PandaTest 中尝试投屏。
-
-**或手动添加**：双击 `ssl/cert.pem` → 在「钥匙串访问」中选中该证书 → 双击 → 展开「信任」→「使用此证书时」改为「始终信任」。
-
-**更换 IP**：若 `AGENT_HOST` 变更，需重新生成证书：
-
-```bash
-cd ssl && openssl req -x509 -nodes -days 365 -newkey rsa:2048 \
-  -keyout key.pem -out cert.pem \
-  -subj "/CN=你的新IP" \
-  -addext "subjectAltName=IP:你的新IP,IP:127.0.0.1,DNS:localhost"
-```
+如果需要让未安装 Tailscale 的设备也能访问，可以在 Tailscale Admin Console 中为该节点开启 [Funnel](https://tailscale.com/kb/1223/funnel)（将服务暴露到公网）。

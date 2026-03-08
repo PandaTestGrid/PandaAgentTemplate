@@ -1,8 +1,11 @@
 # 环境变量（含密钥）
 .env
 
-# SSL 证书（每台机器自行生成）
+# SSL 证书（旧方案残留）
 ssl/
+
+# Tailscale 状态（Docker volume 管理）
+tailscale-state/
 
 # 运行时文件
 logs/
